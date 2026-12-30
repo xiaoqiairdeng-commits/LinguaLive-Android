@@ -1,0 +1,73 @@
+name: Build Android Offline APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build LinguaLive-Android.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python deps for model prep & ONNX smoke test
+        run: pip install --quiet sentencepiece onnxruntime numpy
+
+      - name: Download, export & smoke-test offline ASR + NMT models
+        run: python3 scripts/prepare_models.py --smoke-test
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build signed universal Release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare APK artifact
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "Error: APK not found!"
+            exit 1
+          fi
+          cp "$APK" LinguaLive-Android-Offline.apk
+          ls -lh LinguaLive-Android-Offline.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinguaLive-Android-APK
+          path: LinguaLive-Android-Offline.apk
+          retention-days: 30
+
+      - name: Publish direct-download GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0-offline"
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          git push origin ":refs/tags/$TAG" 2>/dev/null || true
+          gh release create "$TAG" LinguaLive-Android-Offline.apk \
+            --title "LinguaLive Android v1.0.0 (全离线内置语音包版)" \
+            --notes "内置 Whisper-base 三语离线语音包 + OPUS-MT 俄/英/中离线翻译包，全品牌安卓手机通用，装完即断网可用，同时支持一键切换云端 Gemini / DeepSeek。"

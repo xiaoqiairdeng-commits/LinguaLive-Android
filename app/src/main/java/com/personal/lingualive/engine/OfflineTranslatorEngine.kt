@@ -67,23 +67,36 @@ class OfflineTranslatorEngine(private val context: Context) {
             if (src == tgt) return@withContext trimmed
 
             mutex.withLock {
-                when (src to tgt) {
-                    "EN" to "ZH" -> translateSingleLocked("en-zh", trimmed, targetIsChinese = true)
-                    "ZH" to "EN" -> translateSingleLocked("zh-en", trimmed, targetIsChinese = false)
-                    "EN" to "RU" -> translateSingleLocked("en-ru", trimmed, targetIsChinese = false)
-                    "RU" to "EN" -> translateSingleLocked("ru-en", trimmed, targetIsChinese = false)
-                    "RU" to "ZH" -> {
-                        val pivotEn = translateSingleLocked("ru-en", trimmed, targetIsChinese = false)
-                        if (pivotEn.isBlank()) trimmed else translateSingleLocked("en-zh", pivotEn, targetIsChinese = true)
+                val chunks = splitSentences(trimmed)
+                val translatedParts = chunks.map { part ->
+                    when (src to tgt) {
+                        "EN" to "ZH" -> translateSingleLocked("en-zh", part, targetIsChinese = true)
+                        "ZH" to "EN" -> translateSingleLocked("zh-en", part, targetIsChinese = false)
+                        "EN" to "RU" -> translateSingleLocked("en-ru", part, targetIsChinese = false)
+                        "RU" to "EN" -> translateSingleLocked("ru-en", part, targetIsChinese = false)
+                        "RU" to "ZH" -> {
+                            val pivotEn = translateSingleLocked("ru-en", part, targetIsChinese = false)
+                            if (pivotEn.isBlank()) part else translateSingleLocked("en-zh", pivotEn, targetIsChinese = true)
+                        }
+                        "ZH" to "RU" -> {
+                            val pivotEn = translateSingleLocked("zh-en", part, targetIsChinese = false)
+                            if (pivotEn.isBlank()) part else translateSingleLocked("en-ru", pivotEn, targetIsChinese = false)
+                        }
+                        else -> part
                     }
-                    "ZH" to "RU" -> {
-                        val pivotEn = translateSingleLocked("zh-en", trimmed, targetIsChinese = false)
-                        if (pivotEn.isBlank()) trimmed else translateSingleLocked("en-ru", pivotEn, targetIsChinese = false)
-                    }
-                    else -> trimmed
-                }
+                }.filter { it.isNotBlank() }
+
+                val sep = if (tgt == "ZH") "" else " "
+                translatedParts.joinToString(sep).trim()
             }
         }
+
+    private fun splitSentences(text: String): List<String> {
+        val raw = text.split(Regex("(?<=[.!?。！？;；])\\s*"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        return if (raw.isEmpty()) listOf(text) else raw
+    }
 
     fun release() {
         activePair?.close()

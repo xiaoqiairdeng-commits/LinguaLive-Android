@@ -218,8 +218,30 @@ def run_onnx_smoke_test():
     assert len(ru2) > 0, "ZH->RU failed"
 
 
+def strip_duplicate_ort_from_aar(aar_path: str):
+    """
+    Removes bundled older libonnxruntime.so from sherpa-onnx AAR so that
+    com.microsoft.onnxruntime:onnxruntime-android:1.32.0 provides the sole,
+    backwards-compatible libonnxruntime.so without MergeNativeLibs conflicts.
+    """
+    import zipfile
+
+    tmp_path = aar_path + ".clean"
+    removed = []
+    with zipfile.ZipFile(aar_path, "r") as zin, zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            if item.filename.endswith("/libonnxruntime.so") or item.filename == "libonnxruntime.so":
+                removed.append(item.filename)
+                continue
+            zout.writestr(item, zin.read(item.filename))
+    os.replace(tmp_path, aar_path)
+    print(f"[AAR ] Stripped {len(removed)} duplicate libonnxruntime.so entries: {removed}")
+
+
 def main():
-    download(SHERPA_AAR_URL, os.path.join(APP_LIBS, SHERPA_AAR_NAME))
+    aar_path = os.path.join(APP_LIBS, SHERPA_AAR_NAME)
+    download(SHERPA_AAR_URL, aar_path)
+    strip_duplicate_ort_from_aar(aar_path)
 
     whisper_dir = os.path.join(ASSETS, "whisper")
     for wf in WHISPER_FILES:
